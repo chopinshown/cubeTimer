@@ -1,0 +1,7 @@
+/build/
+/sdkconfig
+/sdkconfig.old
+/build-*/
+.DS_Store
+*.kicad_prl
+~*.lck

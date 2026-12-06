@@ -1,0 +1,8 @@
+menu "Cube Timer hardware"
+    config CUBE_TIMER_FOUR_ELECTRODES
+        bool "Rev C four-electrode front panel"
+        default n
+        help
+            Read T4 and T5 as the left hand and T6 and T7 as the right hand.
+            The Rev B prototype uses T4 for left and T5 for right.
+endmenu
