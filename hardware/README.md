@@ -45,6 +45,22 @@ from the left edge and 6.08 mm from the top of the module PCB. The
 The firmware uses SSD1306 initialization and 7-bit address 0x3C.
 Verify these settings and 3.3 V operation on the sample module.
 
+### USB-C and tactile switches
+
+| Ref | Part | Package and installation | SZLCSC |
+| --- | --- | --- | --- |
+| J1 | SHOU HAN TYPE-C 16PIN 2MD(073) | 16-contact USB-C receptacle, 7.35 mm shell depth, rated 5 V / 3 A. The land pattern, pin order, locating holes and shell slots fit the existing USB4105 footprint. | [C2765186](https://item.szlcsc.com/2901843.html) |
+| SW1 and SW2 | Kinghelm KH-6X6X5H-STM | Normally open, four-pin SMD switch with a 6 × 6 mm body and a 5 mm actuator height. | [C2837531](https://item.szlcsc.com/3009601.html) |
+
+The SHOU HAN recommended layout specifies a 0.8 mm PCB. Rev C uses a
+1.6 mm stackup, so verify solder engagement in all four plated shell
+slots on the first assembly. The KiCad render uses the USB4105 model
+as a visual approximation. [SHOU HAN drawing](https://www.lcsc.com/datasheet/C2765186.pdf).
+
+The Kinghelm footprint uses four 1 × 1 mm lands on 9 × 4.5 mm centers.
+Allow for the 5 mm actuator when setting enclosure clearance. The KiCad
+render uses a PTS645 model for the switch appearance. [Kinghelm drawing](https://www.lcsc.com/datasheet/C2837531.pdf).
+
 Select the [Rev C firmware configuration](../README.md#rev-c-firmware).
 Either electrode registers its hand. Check each pad individually, both pads
 on one side, and both hands together. On the finished solder-mask surface,

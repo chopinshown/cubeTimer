@@ -5965,7 +5965,7 @@
 				)
 			)
 		)
-		(property "Value" "GCT USB4105"
+		(property "Value" "SHOU HAN TYPE-C 16PIN 2MD(073)"
 			(at 43.18 34.29 0)
 			(show_name no)
 			(do_not_autoplace no)
@@ -5986,7 +5986,7 @@
 				)
 			)
 		)
-		(property "Datasheet" ""
+		(property "Datasheet" "https://www.lcsc.com/datasheet/C2765186.pdf"
 			(at 44.45 53.34 0)
 			(show_name no)
 			(do_not_autoplace no)
@@ -6005,6 +6005,11 @@
 					(size 1.27 1.27)
 				)
 			)
+		)
+		(property "LCSC" "C2765186"
+			(at 44.45 53.34 0)
+			(hide yes)
+			(effects (font (size 1.27 1.27)))
 		)
 		(pin "A1"
 			(uuid "47d07c9c-890a-50a0-9d5a-61c48edb6c21")
@@ -7352,7 +7357,7 @@
 				)
 			)
 		)
-		(property "Value" "BOOT"
+		(property "Value" "BOOT (KH-6X6X5H-STM)"
 			(at 50.8 234.95 0)
 			(show_name no)
 			(do_not_autoplace no)
@@ -7362,7 +7367,7 @@
 				)
 			)
 		)
-		(property "Footprint" "Button_Switch_SMD:SW_SPST_TL3342"
+		(property "Footprint" "Timer:SW_SPST_Kinghelm_KH-6X6X5H-STM"
 			(at 50.8 238.76 0)
 			(hide yes)
 			(show_name no)
@@ -7373,7 +7378,7 @@
 				)
 			)
 		)
-		(property "Datasheet" ""
+		(property "Datasheet" "https://www.lcsc.com/datasheet/C2837531.pdf"
 			(at 50.8 238.76 0)
 			(show_name no)
 			(do_not_autoplace no)
@@ -7392,6 +7397,11 @@
 					(size 1.27 1.27)
 				)
 			)
+		)
+		(property "LCSC" "C2837531"
+			(at 50.8 238.76 0)
+			(hide yes)
+			(effects (font (size 1.27 1.27)))
 		)
 		(pin "1"
 			(uuid "e5c4b82a-7860-52ed-a4d2-95de058da37c")
@@ -7508,7 +7518,7 @@
 				)
 			)
 		)
-		(property "Value" "RESET"
+		(property "Value" "RESET (KH-6X6X5H-STM)"
 			(at 50.8 215.9 0)
 			(show_name no)
 			(do_not_autoplace no)
@@ -7518,7 +7528,7 @@
 				)
 			)
 		)
-		(property "Footprint" "Button_Switch_SMD:SW_SPST_TL3342"
+		(property "Footprint" "Timer:SW_SPST_Kinghelm_KH-6X6X5H-STM"
 			(at 50.8 219.71 0)
 			(hide yes)
 			(show_name no)
@@ -7529,7 +7539,7 @@
 				)
 			)
 		)
-		(property "Datasheet" ""
+		(property "Datasheet" "https://www.lcsc.com/datasheet/C2837531.pdf"
 			(at 50.8 219.71 0)
 			(show_name no)
 			(do_not_autoplace no)
@@ -7548,6 +7558,11 @@
 					(size 1.27 1.27)
 				)
 			)
+		)
+		(property "LCSC" "C2837531"
+			(at 50.8 219.71 0)
+			(hide yes)
+			(effects (font (size 1.27 1.27)))
 		)
 		(pin "1"
 			(uuid "194723c1-7397-54ce-83b1-76e2894750b9")
