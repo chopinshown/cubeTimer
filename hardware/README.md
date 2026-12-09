@@ -7,6 +7,14 @@ electrodes and ESP32-S3 on a 260 × 85 mm main PCB. The OLED module mounts
 on standoffs between the hand pads. See the [board preview](rev-c/top.png)
 for component placement before installing the display.
 
+The current PCB is marked Rev C 2L. It uses two copper layers, F.Cu
+and B.Cu, at a nominal board thickness of 1.6 mm. OLED SDA runs on the
+two outer layers. Ground fill on B.Cu and a local fill on F.Cu are tied
+by stitching vias near the ESP32-S3 and USB route. USB differential
+impedance and signal integrity still need validation with the new
+stackup. The Gerber job identifies this layout as C-2L.
+[Espressif USB routing guidance](https://docs.espressif.com/projects/esp-hardware-design-guidelines/en/latest/esp32s3/pcb-layout-design.html#usb).
+
 | Electrode from left | GPIO / touch channel | Series resistor | Logical hand |
 | --- | --- | --- | --- |
 | E1 | GPIO4 / T4 | R7, 510 Ω | Left |
@@ -18,7 +26,7 @@ Populate all four resistors. Each electrode is a 29 × 50 mm rounded
 top-copper pad with a 4 mm gap to its partner. The top solder mask
 covers the full electrode and serves as the touch surface. Rounded
 silkscreen outlines and centered labels show where to place each hand.
-The inner ground fills terminate before the hand zones. The module
+The ground fills terminate before the hand zones. The module
 antenna occupies a recess at the rear, clear of the hand electrodes.
 USB-C exits the rear to the left of the antenna.
 
