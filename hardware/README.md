@@ -7,6 +7,50 @@ electrodes and ESP32-S3 on a 260 × 85 mm main PCB. The OLED module mounts
 on standoffs between the hand pads. See the [board preview](rev-c/top.png)
 for component placement before installing the display.
 
+### Printable bottom tray
+
+The [assembled and split views](rev-c/case/tray-preview.png) show the open
+top and the dovetail joints. The OLED and fasteners are illustrative.
+Choose one print option for the 260 × 85 mm Rev C-2L board.
+
+| Print option | Bed footprint | Files |
+| --- | --- | --- |
+| One piece | 266 × 91 mm | [Full tray](rev-c/case/tray-full.stl) |
+| Two pieces | 141 × 91 mm and 132.75 × 91 mm | [Left half](rev-c/case/tray-left.stl) and [right half](rev-c/case/tray-right.stl) |
+
+Print in millimeters at 100% scale with the flat underside on the bed,
+ribs facing up. Start with PLA or PETG, a 0.4 mm nozzle, 0.2 mm layers,
+four perimeters, and 20% infill. The geometry prints support-free.
+Allow extra bed space if using a brim. Center each split STL in the slicer.
+
+1. Tap the four printed 2.6 mm pilot holes M3 × 0.5 with a bottoming
+   tap. The holes are 5.8 mm deep.
+2. For the split tray, lay the right half flat and lower the three tabs of
+   the left half into the matching sockets. The joint has 0.25 mm clearance.
+3. Check that solder tails and display fasteners project at most 4 mm
+   below the PCB. Seat the board on the ribs with USB-C at the wide rear
+   opening left of the antenna recess. Verify that the board sits flat.
+4. Fit four M3 × 6 mm pan-head machine screws through H1-H4.
+   Tighten evenly by hand until snug. The
+   installed PCB holds the halves together.
+5. Check plug seating and recalibrate with hands clear. Test both pad
+   pairs with the tray installed.
+
+The rim is 8.6 mm tall, 0.4 mm below the nominal PCB top. The floor is
+2.4 mm thick with 5 mm of clearance below the board between supports.
+The mounting pattern is 248 × 73 mm. The [STEP solid](rev-c/case/tray-full.step)
+and [FreeCAD generator](rev-c/case/tray.py) are available for adjustments.
+The generator accepts an optional output directory and writes all three
+STLs and the one-piece STEP file. On macOS with FreeCAD 1.1 installed,
+run this from the repository root:
+
+```sh
+fc=/Applications/FreeCAD.app/Contents/Resources
+PYTHONPATH="$fc/lib" "$fc/bin/python" hardware/rev-c/case/tray.py
+```
+
+### Board construction
+
 The current PCB is marked Rev C 2L. It uses two copper layers, F.Cu
 and B.Cu, at a nominal board thickness of 1.6 mm. OLED SDA runs on the
 two outer layers. Ground fill on B.Cu and a local fill on F.Cu are tied
