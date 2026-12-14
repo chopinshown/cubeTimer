@@ -5,7 +5,6 @@
 #include "host/ble_hs.h"
 #include "nimble/nimble_port.h"
 #include "nimble/nimble_port_freertos.h"
-#include "nvs_flash.h"
 #include "services/gap/ble_svc_gap.h"
 #include "services/gatt/ble_svc_gatt.h"
 #include "host/util/util.h"
@@ -116,11 +115,7 @@ static void host_task(void *arg)
 
 esp_err_t solve_ble_start(void)
 {
-    esp_err_t result = nvs_flash_init();
-    if (result != ESP_OK) {
-        return result;
-    }
-    result = nimble_port_init();
+    esp_err_t result = nimble_port_init();
     if (result != ESP_OK) {
         return result;
     }

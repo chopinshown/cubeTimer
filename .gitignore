@@ -5,3 +5,4 @@
 .DS_Store
 *.kicad_prl
 ~*.lck
+/main/wifi_local.h

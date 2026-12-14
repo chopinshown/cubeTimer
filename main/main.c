@@ -4,7 +4,10 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "nvs_flash.h"
 #include "ble.h"
+#include "history.h"
+#include "network.h"
 #include "display.h"
 #include "solve_timer.h"
 
@@ -96,10 +99,14 @@ void app_main(void)
     display_update(TIMER_IDLE, 0, 0);
     ESP_LOGI("timer", "Keep both pads clear during startup");
     touch_start();
+    ESP_ERROR_CHECK_WITHOUT_ABORT(history_init());
+    ESP_ERROR_CHECK_WITHOUT_ABORT(nvs_flash_init());
     esp_err_t ble_error = solve_ble_start();
     if (ble_error != ESP_OK) {
         ESP_LOGW("timer", "BLE unavailable (%s)", esp_err_to_name(ble_error));
     }
+
+    ESP_ERROR_CHECK_WITHOUT_ABORT(network_start());
 
     solve_timer_t timer = {0};
     int64_t last_frame_us = 0;
@@ -118,6 +125,7 @@ void app_main(void)
         if (timer.state == TIMER_STOPPED && previous == TIMER_RUNNING) {
             int64_t milliseconds = timer.elapsed_us / 1000;
             solve_ble_publish(milliseconds > UINT32_MAX ? UINT32_MAX - 1 : (uint32_t)milliseconds);
+            history_submit(timer.start_us, timer.elapsed_us);
             ESP_LOGI("timer", "Solve: %" PRId64 " ms", milliseconds);
         }
         if (timer.state != previous || now_us - last_frame_us >= 33000) {

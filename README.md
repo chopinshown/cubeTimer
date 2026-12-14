@@ -2,10 +2,40 @@
 
 ESP32-S3 firmware for a standalone two-hand speedcubing timer. The OLED shows
 minutes, seconds, and hundredths. A phone can read the latest solve or subscribe
-to result notifications over BLE.
+to result notifications over BLE. The timer also serves a local Wi-Fi dashboard
+with device information and persistent solve history.
 
 See the [hardware design](hardware/README.md) for the full-scale hand layout,
 parts, carrier circuit, and bench checks.
+
+## Wi-Fi and solve history
+
+Before building, create `main/wifi_local.h` locally. This file is ignored by
+Git. Replace the placeholders with the 2.4 GHz network credentials.
+
+```c
+#define TIMER_WIFI_SSID "your-network"
+#define TIMER_WIFI_PASSWORD "your-password"
+```
+
+With both settings present, the timer connects at startup, retries after
+disconnects and synchronizes its clock using SNTP. Open the HTTP address
+printed in the serial log on a device on the same network. The read-only
+page shows device status and 25 solves per page, newest first, in Singapore
+time. Anyone who can reach the timer on the LAN can read the page.
+Without the local file the timer runs offline and still saves solves.
+
+Only durations strictly greater than 20 seconds enter the history. The
+dedicated `solves` partition holds the last 1,000 records across restarts.
+Solves before the first time sync receive their start timestamps when the
+clock syncs during that boot. If power is lost first, their durations are
+retained and their start times display as unavailable. BLE reports every
+solve, including shorter ones.
+
+For an upgrade from the original firmware, use a fresh build directory so
+ESP-IDF picks up the new partition table. Run the full flash command below.
+The history partition starts at `0x1c0000`. Normal firmware flashes
+preserve it. Erasing flash clears the history.
 
 ## Rev C firmware
 
@@ -13,8 +43,8 @@ Use the four-electrode configuration for the [integrated Rev C PCB](hardware/rev
 From the repository root, activate the ESP-IDF environment and run:
 
 ```sh
-idf.py -B build-revc -D SDKCONFIG="$PWD/build-revc/sdkconfig" -D 'SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.rev-c' build
-idf.py -B build-revc -p /dev/cu.usbmodemXXXX flash monitor
+idf.py -B build-network -D SDKCONFIG="$PWD/build-network/sdkconfig" -D 'SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.rev-c' build
+idf.py -B build-network -p /dev/cu.usbmodemXXXX flash monitor
 ```
 
 The dedicated build directory keeps this configuration separate from a Rev B
@@ -82,6 +112,7 @@ on the result characteristic. A generic BLE client can exercise the interface.
 | No result since boot | `ff ff ff ff` |
 | Example | `d2 04 00 00` is 1.234 seconds |
 
-The device keeps one completed result in RAM so the app can read it after
-reconnecting. The app can collect solve history by saving each notification.
-Wi-Fi provisioning, network sync, and a dedicated phone app are future work.
+The BLE characteristic returns the most recent result since boot. The web
+page reads persistent history through `GET /api/status?page=0`, where
+page numbers start at zero, durations are in microseconds and start times
+are Unix milliseconds. A zero start timestamp means time was unavailable.
