@@ -58,7 +58,7 @@ idf.py -p /dev/cu.usbmodemXXXX flash monitor
 
 1. Place both hands on the pads. The left and right marks indicate contact.
 2. Hold for 550 ms until the center bar appears. Lift both hands to start.
-3. Touch both pads to stop. The result stays visible while you lift your hands
+3. Touch either side to stop. The result stays visible while you lift your hands
    and prepare for the next solve.
 
 The ESP32-S3 measures time using its monotonic clock. Pad sampling runs every

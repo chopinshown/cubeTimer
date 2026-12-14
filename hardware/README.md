@@ -264,8 +264,8 @@ the board copy of its footprint.
    display updates and during BLE and Wi-Fi traffic. Check that each touched
    zone remains asserted throughout a two-second hold and releases cleanly.
 4. Run 50 start/stop cycles with several hand positions. Accept the geometry
-   only if all intentional gestures work and there are no single-hand starts
-   or stops. Probe VBUS and 3V3 for supply dips during radio activity.
+   only if both hands are required to arm and either hand reliably stops
+   a running solve. Probe VBUS and 3V3 for supply dips during radio activity.
 5. Confirm enclosure display readability, mounting and antenna clearance.
    Verify the carrier hole pattern, USB-C opening, and antenna overhang against the case.
 

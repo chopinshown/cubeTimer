@@ -33,7 +33,7 @@ void solve_timer_update(solve_timer_t *timer, uint8_t pads, int64_t now_us)
         break;
     case TIMER_RUNNING:
         timer->elapsed_us = now_us - timer->start_us;
-        if (pads == PAD_BOTH) {
+        if ((pads & PAD_BOTH) != 0) {
             timer->state = TIMER_STOPPED;
         }
         break;
