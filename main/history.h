@@ -21,4 +21,5 @@ typedef struct {
 esp_err_t history_init(void);
 void history_submit(int64_t start_us, int64_t duration_us);
 void history_clock_synced(void);
+esp_err_t history_remove(uint64_t id);
 esp_err_t history_read(unsigned page, history_page_t *result);

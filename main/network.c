@@ -1,5 +1,6 @@
 #include "network.h"
 
+#include <errno.h>
 #include <inttypes.h>
 #include <stdatomic.h>
 #include <stdlib.h>
@@ -12,8 +13,11 @@
 #include "esp_mac.h"
 #include "esp_netif_sntp.h"
 #include "esp_timer.h"
+#include "esp_random.h"
 #include "esp_wifi.h"
+#include "freertos/FreeRTOS.h"
 #include "history.h"
+#include "ota.h"
 
 #if __has_include("wifi_local.h")
 #include "wifi_local.h"
@@ -26,6 +30,46 @@ static esp_netif_t *station;
 static esp_timer_handle_t reconnect_timer;
 static atomic_bool clock_ready;
 static httpd_handle_t server;
+static uint32_t boot_id;
+
+// The sampling task only copies state. Network I/O runs in the HTTP task.
+static portMUX_TYPE timer_lock = portMUX_INITIALIZER_UNLOCKED;
+static solve_timer_t live_timer;
+static uint8_t live_pads;
+
+void network_timer_update(const solve_timer_t *timer, uint8_t pads)
+{
+    portENTER_CRITICAL(&timer_lock);
+    live_timer = *timer;
+    live_pads = pads;
+    portEXIT_CRITICAL(&timer_lock);
+}
+
+static esp_err_t timer_handler(httpd_req_t *request)
+{
+    static const char *const states[] = {
+        [TIMER_IDLE] = "idle",
+        [TIMER_HOLDING] = "holding",
+        [TIMER_READY] = "ready",
+        [TIMER_RUNNING] = "running",
+        [TIMER_STOPPED] = "stopped",
+    };
+    portENTER_CRITICAL(&timer_lock);
+    solve_timer_t timer = live_timer;
+    uint8_t pads = live_pads;
+    portEXIT_CRITICAL(&timer_lock);
+
+    int64_t now_us = esp_timer_get_time();
+    int64_t elapsed_us = timer.state == TIMER_RUNNING ? now_us - timer.start_us : timer.elapsed_us;
+    char json[192];
+    snprintf(json, sizeof(json),
+             "{\"bootId\":%" PRIu32 ",\"state\":\"%s\",\"pads\":%u,"
+             "\"startUs\":%" PRId64 ",\"elapsedUs\":%" PRId64 "}",
+             boot_id, states[timer.state], pads, timer.start_us, elapsed_us);
+    httpd_resp_set_type(request, "application/json");
+    httpd_resp_set_hdr(request, "Cache-Control", "no-store");
+    return httpd_resp_sendstr(request, json);
+}
 
 static esp_err_t index_handler(httpd_req_t *request)
 {
@@ -65,11 +109,11 @@ static esp_err_t status_handler(httpd_req_t *request)
     httpd_resp_set_type(request, "application/json");
     httpd_resp_set_hdr(request, "Cache-Control", "no-store");
     int length = snprintf(buf, sizeof(buf),
-        "{\"chip\":\"ESP32-S3\",\"firmware\":\"%.32s\",\"ip\":\"" IPSTR "\","
+        "{\"bootId\":%" PRIu32 ",\"chip\":\"ESP32-S3\",\"firmware\":\"%.32s\",\"ip\":\"" IPSTR "\","
         "\"mac\":\"" MACSTR "\",\"rssi\":%d,\"uptime\":%" PRId64 ","
         "\"epoch\":%lld,\"storage\":\"%s\",\"count\":%u,\"limit\":%u,"
         "\"page\":%u,\"pageSize\":%u,\"records\":[",
-        esp_app_get_description()->version, IP2STR(&ip.ip), MAC2STR(mac), ap.rssi,
+        boot_id, esp_app_get_description()->version, IP2STR(&ip.ip), MAC2STR(mac), ap.rssi,
         esp_timer_get_time() / 1000000, atomic_load(&clock_ready) ? (long long)time(NULL) : 0,
         esp_err_to_name(storage), history.total, HISTORY_LIMIT, page, HISTORY_PAGE_SIZE);
     if (length < 0 || length >= sizeof(buf)) {
@@ -88,17 +132,54 @@ static esp_err_t status_handler(httpd_req_t *request)
     return httpd_resp_send_chunk(request, NULL, 0);
 }
 
+static esp_err_t remove_handler(httpd_req_t *request)
+{
+    char query[32];
+    if (request->content_len || httpd_req_get_url_query_str(request, query, sizeof(query)) != ESP_OK ||
+        strncmp(query, "id=", 3) || query[3] < '1' || query[3] > '9') {
+        return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST, "Expected a solve ID");
+    }
+    errno = 0;
+    char *end;
+    uint64_t id = strtoull(query + 3, &end, 10);
+    if (errno == ERANGE || *end) {
+        return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST, "Invalid solve ID");
+    }
+    esp_err_t err = history_remove(id);
+    if (err == ESP_ERR_NOT_FOUND) {
+        return httpd_resp_send_err(request, HTTPD_404_NOT_FOUND, "Solve already removed");
+    }
+    if (err != ESP_OK) {
+        return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR, "Could not save deletion");
+    }
+    httpd_resp_set_status(request, "204 No Content");
+    return httpd_resp_send(request, NULL, 0);
+}
+
 static esp_err_t start_server(void)
 {
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
-    config.stack_size = 6144;
+    config.stack_size = 8192;
+    config.max_open_sockets = 4;
     config.lru_purge_enable = true;
     const httpd_uri_t index = {.uri = "/", .method = HTTP_GET, .handler = index_handler};
+    const httpd_uri_t timer = {.uri = "/api/timer", .method = HTTP_GET, .handler = timer_handler};
     const httpd_uri_t status = {.uri = "/api/status", .method = HTTP_GET, .handler = status_handler};
+    const httpd_uri_t remove = {.uri = "/api/records", .method = HTTP_DELETE, .handler = remove_handler};
+    const httpd_uri_t ota = {.uri = "/api/ota", .method = HTTP_POST, .handler = ota_http_upload};
     ESP_RETURN_ON_ERROR(httpd_start(&server, &config), TAG, "HTTP startup");
     esp_err_t err = httpd_register_uri_handler(server, &index);
     if (err == ESP_OK) {
+        err = httpd_register_uri_handler(server, &timer);
+    }
+    if (err == ESP_OK) {
         err = httpd_register_uri_handler(server, &status);
+    }
+    if (err == ESP_OK) {
+        err = httpd_register_uri_handler(server, &remove);
+    }
+    if (err == ESP_OK) {
+        err = httpd_register_uri_handler(server, &ota);
     }
     if (err != ESP_OK) {
         httpd_stop(server);
@@ -177,9 +258,17 @@ esp_err_t network_start(void)
     }};
     ESP_RETURN_ON_ERROR(esp_wifi_set_mode(WIFI_MODE_STA), TAG, "Station mode");
     ESP_RETURN_ON_ERROR(esp_wifi_set_config(WIFI_IF_STA, &wifi), TAG, "Station config");
-    return esp_wifi_start();
+    boot_id = esp_random();
+    ESP_RETURN_ON_ERROR(esp_wifi_start(), TAG, "Wi-Fi startup");
+    return ota_socket_start();
 }
 #else
+void network_timer_update(const solve_timer_t *timer, uint8_t pads)
+{
+    (void)timer;
+    (void)pads;
+}
+
 esp_err_t network_start(void)
 {
     ESP_LOGW(TAG, "Wi-Fi disabled. Configure main/wifi_local.h to connect");

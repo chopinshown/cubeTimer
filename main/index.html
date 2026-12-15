@@ -2,7 +2,7 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Cube Timer · Solve history</title>
+<title>Cube Timer · Live timer</title>
 <style>
 * { box-sizing: border-box }
 body { margin: 0; background: #f4f6f5; color: #18312e; font: 16px system-ui,sans-serif; font-variant-numeric: tabular-nums }
@@ -28,8 +28,12 @@ table { width:100%; border-collapse:collapse }
 th, td { text-align:left; padding:14px 6px; border-bottom:1px solid #e3ebe7 }
 th { background:#f4f7f6; font-weight:550 }
 th:first-child,td:first-child { padding-left:12px; width:15%; color:#58726c }
-th:last-child,td:last-child { padding-right:12px; text-align:right }
-td:last-child { font:600 17px ui-monospace,monospace; color:#0a6151 }
+th:nth-child(3),td:nth-child(3) { padding-right:12px; text-align:right }
+td:nth-child(3) { font:600 17px ui-monospace,monospace; color:#0a6151 }
+td:last-child, th:last-child { text-align:right; width:1% }
+.delete { font-size:14px; color:#a34520; padding:8px; border-color:transparent }
+.delete:hover, .delete:focus-visible { background:#fff1ec; border-color:#e7c1af }
+#notice { margin:10px 0; font-size:14px; color:#7d3b1c }
 #empty { text-align:center; padding:36px 0; color:#56706c }
 nav { margin-top:20px }
 button { background:white; color:#124b41; border:1px solid #c4d6cf; font:inherit; padding:9px 14px; border-radius:8px; cursor:pointer }
@@ -39,14 +43,37 @@ button:disabled { opacity:.45; cursor:default }
   dl { grid-template-columns:repeat(2,1fr); font-size:14px }
   section { padding:16px }
   td, th { font-size:13px }
-  td:last-child { font-size:15px }
+  td:nth-child(3) { font-size:14px; padding:8px 2px }
   th:first-child, td:first-child { padding-left:4px }
-  th:last-child, td:last-child { padding-right:4px }
+  th:last-child, td:last-child { padding:6px 0 }
 }
+summary { cursor:pointer; font-weight:600 }
+form { display:flex; align-items:center; flex-wrap:wrap; gap:14px; margin:18px 0 }
+input[type=file] { max-width:100%; font:inherit; font-size:14px }
+#install { background:#12554b; color:white }
+progress { width:100%; accent-color:#12554b }
+output { font-size:14px; display:block; overflow-wrap:anywhere }
+#live { text-align:center; padding:8px 0 24px; margin-bottom:20px; border-bottom:1px solid #ffffff33 }
+#elapsed { font:600 clamp(42px,11vw,94px)/1.25 ui-monospace,monospace; letter-spacing:-.055em; display:block }
+#hands { display:grid; grid-template-columns:1fr 2fr 1fr; align-items:center; gap:10px; margin:15px auto 0; max-width:570px }
+.hand { border:1px solid #ffffff50; border-radius:9px; padding:10px 0; color:#c3ded6; font-size:14px }
+.hand.on { background:#a5eed3; color:#113e37; font-weight:650 }
+#phase { font-size:15px; font-weight:600 }
+#live[data-state="ready"] #phase, #live[data-state="ready"] #elapsed { color:#a5eed3 }
+#live[data-state="offline"] #elapsed { opacity:.55 }
+@media(max-width:480px) { #phase { font-size:13px } #hands { gap:5px } }
 </style>
 <main>
 <header>Cube Timer <span id="connection" role="status">Connecting</span></header>
 <section class="device" aria-label="Device information">
+  <div id="live" data-state="offline">
+    <span id="elapsed" role="timer" aria-label="Solve time">–:––.–––</span>
+    <div id="hands">
+      <span id="left" class="hand">Left</span>
+      <span id="phase" role="status">Connecting…</span>
+      <span id="right" class="hand">Right</span>
+    </div>
+  </div>
   <div class="line"><div id="clock">Device clock</div><span id="sync"></span></div>
   <dl>
     <div><dt>Device</dt><dd id="chip">—</dd></div>
@@ -61,12 +88,25 @@ button:disabled { opacity:.45; cursor:default }
   <div class="line"><h1>Solve history</h1><span id="count"></span></div>
   <p>Solves over 20 seconds · Singapore time (UTC+8)</p>
   <p id="error" role="alert" hidden></p>
+  <div id="notice" role="status" hidden></div>
   <table>
-    <thead><tr><th>Solve</th><th>Started</th><th>Duration</th></tr></thead>
+    <thead><tr><th>Solve</th><th>Started</th><th>Duration</th><th aria-label="Actions"></th></tr></thead>
     <tbody id="rows"></tbody>
   </table>
   <div id="empty">Loading solves…</div>
   <nav hidden><button id="prev">Newer</button><span id="page"></span><button id="next">Older</button></nav>
+</section>
+<section class="history">
+  <details>
+    <summary>Firmware update</summary>
+    <form id="upload">
+      <label for="package">Cube Timer update (.ota)</label>
+      <input id="package" type="file" accept=".ota" required>
+      <button id="install" type="submit">Install and restart</button>
+    </form>
+    <progress id="progress" max="100" hidden></progress>
+    <output id="message" role="status">Leave both pads clear and keep the timer powered during installation.</output>
+  </details>
 </section>
 </main>
 <script>
@@ -81,6 +121,64 @@ function duration(us) {
   return Math.floor(ms / 60000) + ':' + String(Math.floor(ms / 1000) % 60).padStart(2, '0')
        + '.' + String(ms % 1000).padStart(3, '0');
 }
+const phases = {
+  idle: 'Place both hands', holding: 'Hold both hands', ready: 'Lift both hands',
+  running: 'Running', stopped: 'Stopped'
+};
+let sample, sampleTime, animation, pollTimeout, fetchingTimer = false;
+
+function drawTime() {
+  const running = sample.state === 'running';
+  const delta = running ? Math.max(0, performance.now() - sampleTime) * 1000 : 0;
+  el('elapsed').textContent = duration(sample.elapsedUs + delta);
+  if (running) animation = requestAnimationFrame(drawTime);
+}
+
+function showTimer(data, midpoint) {
+  const finished = sample?.state === 'running' && data.state !== 'running'
+    && data.bootId === sample.bootId;
+  cancelAnimationFrame(animation);
+  sample = data;
+  sampleTime = midpoint;
+  el('live').dataset.state = data.state;
+  el('phase').textContent = data.state === 'idle' && data.elapsedUs && !data.pads
+    ? 'Last solve' : phases[data.state];
+  el('left').classList.toggle('on', Boolean(data.pads & 1));
+  el('right').classList.toggle('on', Boolean(data.pads & 2));
+  drawTime();
+  if (finished) setTimeout(() => refresh(), 300);
+}
+
+async function syncTimer() {
+  if (fetchingTimer) return;
+  clearTimeout(pollTimeout);
+  if (document.hidden) return;
+  fetchingTimer = true;
+  let delay = 120;
+  try {
+    if (uploading || restartPending) throw Error();
+    const sent = performance.now();
+    const response = await fetch('/api/timer', {signal:AbortSignal.timeout(1500)});
+    if (!response.ok) throw Error();
+    const data = await response.json();
+    if (document.hidden) return;
+    showTimer(data, (sent + performance.now()) / 2);
+  } catch {
+    cancelAnimationFrame(animation);
+    el('live').dataset.state = 'offline';
+    el('phase').textContent = uploading || restartPending ? 'Updating…' : 'Reconnecting…';
+    el('left').classList.remove('on');
+    el('right').classList.remove('on');
+    delay = 1000;
+  } finally {
+    fetchingTimer = false;
+    if (!document.hidden) pollTimeout = setTimeout(syncTimer, delay);
+  }
+}
+document.addEventListener('visibilitychange', () => {
+  cancelAnimationFrame(animation);
+  if (!document.hidden) syncTimer();
+});
 function tick() {
   if (epoch) el('clock').textContent = dateTime.format(epoch + performance.now() - since);
 }
@@ -104,6 +202,12 @@ function render(data) {
     row.insertCell().textContent = '#'+solve.id;
     row.insertCell().textContent = solve.startMs ? dateTime.format(solve.startMs) : 'Time unavailable';
     row.insertCell().textContent = duration(solve.durationUs);
+    const button = document.createElement('button');
+    button.className = 'delete';
+    button.textContent = 'Delete';
+    button.setAttribute('aria-label', 'Delete solve #'+solve.id);
+    button.onclick = () => removeSolve(solve);
+    row.insertCell().append(button);
   }
   page = data.page;
   const pages = Math.ceil(data.count/data.pageSize);
@@ -112,13 +216,81 @@ function render(data) {
   el('prev').disabled = page === 0;
   el('next').disabled = page+1 >= pages;
 }
+let removing = false;
+async function removeSolve(solve) {
+  if (removing || uploading || restartPending) return;
+  if (!confirm('Permanently delete solve #'+solve.id+' ('+duration(solve.durationUs)+')?')) return;
+  removing = true;
+  const notice = el('notice');
+  notice.hidden = false;
+  notice.textContent = 'Deleting solve…';
+  try {
+    const response = await fetch('/api/records?id='+solve.id, {
+      method:'DELETE', signal:AbortSignal.timeout(8000)
+    });
+    if (response.ok) notice.textContent = 'Deleted solve #'+solve.id+'.';
+    else if (response.status === 404) notice.textContent = 'That solve is already gone.';
+    else notice.textContent = 'Could not delete the solve. Check storage and retry.';
+  } catch {
+    notice.textContent = 'Could not confirm deletion. Check the refreshed list.';
+  } finally {
+    removing = false;
+    refresh();
+  }
+}
+let uploading = false;
+let restartPending = false;
+let bootId;
+el('upload').onsubmit = event => {
+  event.preventDefault();
+  const file = el('package').files[0];
+  if (uploading || removing || !file) return;
+  if (!file.name.endsWith('.ota')) {
+    el('message').textContent = 'Choose the cube_timer.ota file from the build directory.';
+    return;
+  }
+  uploading = true;
+  el('install').disabled = true;
+  el('message').textContent = 'Uploading firmware…';
+  const progress = el('progress');
+  progress.value = 0;
+  progress.hidden = false;
+  const request = new XMLHttpRequest();
+  request.open('POST', '/api/ota');
+  request.timeout = 190000;
+  request.upload.onprogress = event => {
+    if (event.lengthComputable) progress.value = event.loaded * 100 / event.total;
+    if (progress.value === 100) el('message').textContent = 'Verifying firmware…';
+  };
+  request.onloadend = () => {
+    uploading = false;
+    progress.hidden = true;
+    restartPending = request.status === 200 && request.responseText.trim() === 'OK';
+    el('install').disabled = restartPending;
+    el('message').textContent = restartPending ? 'Update accepted. Waiting for restart…'
+      : request.responseText || 'Connection lost. Check the device version before retrying.';
+  };
+  request.send(file);
+};
 async function refresh(target = page) {
-  if (busy) return;
+  if (busy || uploading || removing) return;
   busy = true;
   try {
     const response = await fetch('/api/status?page='+target, {signal:AbortSignal.timeout(5000)});
     if (!response.ok) throw Error();
-    render(await response.json());
+    const data = await response.json();
+    if (removing) return;
+    if (target > 0 && data.records.length === 0 && data.storage === 'ESP_OK') {
+      busy = false;
+      return await refresh(Math.max(0, Math.ceil(data.count / data.pageSize) - 1));
+    }
+    if (restartPending && data.bootId !== bootId) {
+      restartPending = false;
+      el('install').disabled = false;
+      el('message').textContent = 'Timer restarted. Running firmware '+data.firmware;
+    }
+    bootId = data.bootId;
+    render(data);
     el('connection').textContent = 'Connected';
     el('connection').dataset.state = 'online';
   } catch {
@@ -133,6 +305,7 @@ async function refresh(target = page) {
 el('prev').onclick = () => refresh(page-1);
 el('next').onclick = () => refresh(page+1);
 refresh();
+syncTimer();
 setInterval(tick, 1000);
 setInterval(() => { if (!document.hidden) refresh(); }, 5000);
 </script>

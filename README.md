@@ -20,9 +20,17 @@ Git. Replace the placeholders with the 2.4 GHz network credentials.
 
 With both settings present, the timer connects at startup, retries after
 disconnects and synchronizes its clock using SNTP. Open the HTTP address
-printed in the serial log on a device on the same network. The read-only
-page shows device status and 25 solves per page, newest first, in Singapore
-time. Anyone who can reach the timer on the LAN can read the page.
+printed in the serial log on a device on the same network. The dashboard
+mirrors the physical timer and both hand sensors, including solves of
+20 seconds or less. The browser polls `GET /api/timer` and advances the
+running display between samples. The ESP32 sets the final time. A lost
+connection freezes the display until it can sync again.
+
+The dashboard shows device status and 25 saved solves per page, newest
+first, in Singapore time. Use **Delete** beside a solve and confirm its number and duration to
+remove it permanently. Anyone who can reach the timer on the LAN can view
+and delete solves. The dashboard uses `DELETE /api/records?id=123` with
+the saved solve ID. Deleting a solve frees a slot for the next result.
 Without the local file the timer runs offline and still saves solves.
 
 Only durations strictly greater than 20 seconds enter the history. The
@@ -32,10 +40,43 @@ clock syncs during that boot. If power is lost first, their durations are
 retained and their start times display as unavailable. BLE reports every
 solve, including shorter ones.
 
-For an upgrade from the original firmware, use a fresh build directory so
-ESP-IDF picks up the new partition table. Run the full flash command below.
-The history partition starts at `0x1c0000`. Normal firmware flashes
-preserve it. Erasing flash clears the history.
+## Firmware updates over Wi-Fi
+
+The first installation requires a **full USB flash** with the new bootloader
+and partition table. Use the Rev C commands below with a fresh build directory.
+The two app slots use a 4 MB flash layout. Existing NVS and the 256 KiB
+solve history at `0x1c0000` retain their addresses. Avoid `erase-flash` to
+keep records. The initial USB flash selects the first application slot.
+
+Each build creates `build-ota/cube_timer.ota` alongside the USB image.
+The first configure creates a private 32-byte `main/ota.key`. Back up
+this key and the local Wi-Fi header privately. To build updates from another
+checkout, restore both before configuring. A different key requires USB
+installation. The raw application binary contains secrets, so keep it private.
+
+After the initial flash, build an update with `idf.py -B build-ota build`.
+Keep power connected and the timer idle. Choose one transfer method:
+
+- **Web** — open the device dashboard, expand **Firmware update**, choose
+  `cube_timer.ota`, and press **Install and restart**.
+- **TCP** — run the command below in the ESP-IDF environment, replacing
+  the example address with the timer's current IP. Add `--transport http`
+  to test the web endpoint from the command line.
+
+```sh
+python tools/ota.py send 192.168.0.111 build-ota/cube_timer.ota
+```
+
+Both methods use the same authenticated, encrypted package. TCP port 3232
+accepts a four-byte big-endian package length followed by the package.
+HTTP accepts a raw POST body at `/api/ota`. The timer checks each 2048-byte
+block with AES-256-GCM, writes the inactive slot, validates the ESP32-S3
+application, and replies `OK` before restarting. A failed transfer leaves
+the running slot selected. A new image is confirmed after startup checks
+and five seconds of uptime. Reset during probation triggers bootloader
+rollback if a valid previous image is available. Verify the running version
+on the dashboard after the reboot. Anyone with a valid package can replay
+it on a device with the same key. Use these endpoints on a trusted LAN.
 
 ## Rev C firmware
 
@@ -43,8 +84,8 @@ Use the four-electrode configuration for the [integrated Rev C PCB](hardware/rev
 From the repository root, activate the ESP-IDF environment and run:
 
 ```sh
-idf.py -B build-network -D SDKCONFIG="$PWD/build-network/sdkconfig" -D 'SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.rev-c' build
-idf.py -B build-network -p /dev/cu.usbmodemXXXX flash monitor
+idf.py -B build-ota -D SDKCONFIG="$PWD/build-ota/sdkconfig" -D 'SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.rev-c' build
+idf.py -B build-ota -p /dev/cu.usbmodemXXXX flash monitor
 ```
 
 The dedicated build directory keeps this configuration separate from a Rev B

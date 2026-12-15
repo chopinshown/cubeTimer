@@ -3,6 +3,8 @@
 #include <inttypes.h>
 #include <stdatomic.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 #include <sys/time.h>
 #include "esp_log.h"
 #include "esp_timer.h"
@@ -19,6 +21,8 @@ static nvs_handle_t store;
 static SemaphoreHandle_t lock;
 static QueueHandle_t events;
 static solve_record_t records[HISTORY_LIMIT];
+// Oldest to newest, followed by free slots. IDs survive deletion and reboot.
+static uint16_t order[HISTORY_LIMIT];
 static unsigned count;
 static uint64_t latest_id;
 static uint64_t boot_last_id;
@@ -30,27 +34,28 @@ static void slot_key(unsigned slot, char key[16])
     snprintf(key, 16, "s%u", slot);
 }
 
-static esp_err_t persist(solve_record_t record)
+static int compare_slots(const void *left, const void *right)
+{
+    const solve_record_t *a = &records[*(const uint16_t *)left];
+    const solve_record_t *b = &records[*(const uint16_t *)right];
+    uint64_t a_id = a->duration_us ? a->id : UINT64_MAX;
+    uint64_t b_id = b->duration_us ? b->id : UINT64_MAX;
+    return (a_id > b_id) - (a_id < b_id);
+}
+
+// Caller holds lock across the flash write and the corresponding index update.
+static esp_err_t persist(unsigned slot, solve_record_t record)
 {
     char key[16];
-    unsigned slot = (record.id - 1) % HISTORY_LIMIT;
     slot_key(slot, key);
     esp_err_t err = nvs_set_blob(store, key, &record, sizeof(record));
     if (err == ESP_OK) {
         err = nvs_commit(store);
     }
-    xSemaphoreTake(lock, portMAX_DELAY);
     storage_error = err;
     if (err == ESP_OK) {
-        if (!records[slot].id) {
-            ++count;
-        }
         records[slot] = record;
-        if (record.id > latest_id) {
-            latest_id = record.id;
-        }
     }
-    xSemaphoreGive(lock);
     if (err != ESP_OK) {
         ESP_LOGE("history", "Write failed: %s", esp_err_to_name(err));
     }
@@ -72,23 +77,35 @@ static void history_task(void *arg)
         if (!record.duration_us) {
             int64_t offset = epoch_offset();
             for (unsigned i = 0; i < HISTORY_LIMIT; ++i) {
+                xSemaphoreTake(lock, portMAX_DELAY);
                 solve_record_t pending = records[i];
                 if (pending.id > boot_last_id && pending.start_us < 0) {
                     pending.start_us = offset - pending.start_us;
-                    persist(pending);
+                    persist(i, pending);
                 }
+                xSemaphoreGive(lock);
             }
             continue;
         }
 
+        xSemaphoreTake(lock, portMAX_DELAY);
         record.id = latest_id + 1;
         // Negative times encode uptime until the clock is set on this boot.
         if (record.start_us < 0 && atomic_load(&synced)) {
             record.start_us = epoch_offset() - record.start_us;
         }
-        if (persist(record) == ESP_OK) {
+        unsigned slot = count == HISTORY_LIMIT ? order[0] : order[count];
+        if (persist(slot, record) == ESP_OK) {
+            if (count == HISTORY_LIMIT) {
+                memmove(order, order + 1, (count - 1) * sizeof(order[0]));
+            } else {
+                ++count;
+            }
+            order[count - 1] = slot;
+            latest_id = record.id;
             ESP_LOGI("history", "Saved solve #%" PRIu64, record.id);
         }
+        xSemaphoreGive(lock);
     }
 }
 
@@ -103,6 +120,7 @@ esp_err_t history_init(void)
         return err;
     }
     for (unsigned i = 0; i < HISTORY_LIMIT; ++i) {
+        order[i] = i;
         char key[16];
         slot_key(i, key);
         size_t size = sizeof(records[i]);
@@ -111,14 +129,17 @@ esp_err_t history_init(void)
             continue;
         }
         if (err != ESP_OK || size != sizeof(records[i]) || !records[i].id ||
-            (records[i].id - 1) % HISTORY_LIMIT != i) {
+            records[i].duration_us < 0) {
             return ESP_ERR_INVALID_STATE;
         }
-        ++count;
+        if (records[i].duration_us > 0) {
+            ++count;
+        }
         if (records[i].id > latest_id) {
             latest_id = records[i].id;
         }
     }
+    qsort(order, HISTORY_LIMIT, sizeof(order[0]), compare_slots);
     boot_last_id = latest_id;
     lock = xSemaphoreCreateMutex();
     events = xQueueCreate(8, sizeof(solve_record_t));
@@ -160,6 +181,30 @@ void history_clock_synced(void)
     }
 }
 
+esp_err_t history_remove(uint64_t id)
+{
+    if (!events) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    xSemaphoreTake(lock, portMAX_DELAY);
+    esp_err_t err = ESP_ERR_NOT_FOUND;
+    for (unsigned i = 0; i < count; ++i) {
+        unsigned slot = order[i];
+        if (records[slot].id != id) {
+            continue;
+        }
+        // Persist only the ID so a stale browser cannot delete a future solve.
+        err = persist(slot, (solve_record_t){.id = id});
+        if (err == ESP_OK) {
+            memmove(order + i, order + i + 1, (count - i - 1) * sizeof(order[0]));
+            order[--count] = slot;
+        }
+        break;
+    }
+    xSemaphoreGive(lock);
+    return err;
+}
+
 esp_err_t history_read(unsigned page, history_page_t *result)
 {
     if (!events) {
@@ -170,7 +215,7 @@ esp_err_t history_read(unsigned page, history_page_t *result)
     result->length = 0;
     for (unsigned i = page * HISTORY_PAGE_SIZE;
          i < count && result->length < HISTORY_PAGE_SIZE; ++i) {
-        unsigned slot = (latest_id - 1 - i) % HISTORY_LIMIT;
+        unsigned slot = order[count - 1 - i];
         result->rows[result->length++] = records[slot];
     }
     esp_err_t err = storage_error;
